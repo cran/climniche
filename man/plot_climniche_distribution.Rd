@@ -2,12 +2,13 @@
 % Please edit documentation in R/aliases.R
 \name{plot_climniche_distribution}
 \alias{plot_climniche_distribution}
-\title{Plot a climniche metric distribution}
+\title{Plot a climniche reported quantity distribution}
 \usage{
 plot_climniche_distribution(
   x,
   metric = c("niche_distance_change", "climate_change_amount",
-    "outside_niche_exceedance", "composition_change"),
+    "niche_boundary_exceedance", "climate_reconfiguration", "outside_niche_exceedance",
+    "composition_change"),
   scope = c("current", "all"),
   title = NULL
 )
@@ -15,10 +16,13 @@ plot_climniche_distribution(
 \arguments{
 \item{x}{A fitted climniche object.}
 
-\item{metric}{Metric to plot.}
+\item{metric}{Quantity to plot. Accepted values are
+\code{"climate_change_amount"}, \code{"niche_distance_change"},
+\code{"climate_reconfiguration"}, and \code{"niche_boundary_exceedance"}. Legacy
+aliases \code{"composition_change"} and \code{"outside_niche_exceedance"} still work.}
 
-\item{scope}{\code{"current"} for current occurrence/range cells or \code{"all"} for
-all evaluated cells.}
+\item{scope}{\code{"current"} for a reference-weighted distribution or \code{"all"}
+for an unweighted distribution across evaluated cells.}
 
 \item{title}{Optional plot title.}
 }
@@ -26,5 +30,5 @@ all evaluated cells.}
 A ggplot object.
 }
 \description{
-Plot a climniche metric distribution
+Plot a climniche reported quantity distribution
 }

@@ -2,7 +2,7 @@
 % Please edit documentation in R/core.R
 \name{boundary_exceedance}
 \alias{boundary_exceedance}
-\title{Niche boundary exceedance}
+\title{Niche Boundary Exceedance}
 \usage{
 boundary_exceedance(
   psi_future,
@@ -11,16 +11,21 @@ boundary_exceedance(
 )
 }
 \arguments{
-\item{psi_future}{Future niche potential.}
+\item{psi_future}{Future squared niche distance.}
 
-\item{boundary_value}{Empirical occupied-niche boundary in potential units.}
+\item{boundary_value}{Empirical boundary of the current climatic niche reference in
+squared-distance units.}
 
 \item{scale}{\code{"radial"} returns exceedance beyond the niche boundary distance;
-\code{"potential"} returns exceedance beyond squared niche potential.}
+\code{"potential"} returns exceedance in squared-distance units.}
 }
 \value{
 Numeric vector.
 }
 \description{
-Niche boundary exceedance
+Niche Boundary Exceedance
+}
+\examples{
+psi <- c(0.5, 1, 2)
+boundary_exceedance(psi, boundary_value = 1)
 }

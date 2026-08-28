@@ -2,11 +2,11 @@
 % Please edit documentation in R/simulate.R
 \name{simulate_climniche}
 \alias{simulate_climniche}
-\title{Simulate a minimal climate niche change experiment}
+\title{Simulate a minimal climatic niche exposure example}
 \usage{
 simulate_climniche(
   n = 2000,
-  p = 2,
+  p = 6,
   seed = 1,
   rho = 0,
   prevalence = 0.3,
@@ -25,7 +25,7 @@ simulate_climniche(
 \item{prevalence}{Proportion of background cells treated as true current
 occurrence locations under the virtual niche.}
 
-\item{shift}{Climate change amount imposed in the closer to niche and
+\item{shift}{Climatic Displacement imposed in the closer to niche and
 farther from niche scenarios.}
 }
 \value{
@@ -33,5 +33,10 @@ A list with current, future_toward, future_away, occupied, center,
 sensitivity and A.
 }
 \description{
-Simulate a minimal climate niche change experiment
+Simulate a minimal climatic niche exposure example
+}
+\examples{
+sim <- simulate_climniche(n = 200, p = 6, seed = 7)
+dim(sim$current)
+mean(sim$occupied)
 }

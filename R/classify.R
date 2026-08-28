@@ -1,78 +1,77 @@
-#' Classify projected climate change relative to the current niche
-#'
-#' @param climate_change_amount Numeric climate change amount.
-#' @param niche_distance_change Numeric change in distance to the current niche.
-#' @param outside_niche_exceedance Numeric exceedance beyond the niche boundary.
-#' @param composition_change Optional composition change.
-#' @param contribution Optional variable contribution matrix.
-#' @param tolerance Optional niche distance change tolerance. If NULL, the 10th
-#'   percentile of absolute niche distance change is used.
-#' @param stable_quantile Quantile of climate change amount used to mark weak
-#'   climate change.
-#' @param conflict_ratio Retained for compatibility with the fitting workflow.
-#'
-#' @return Factor of climniche classes.
-#' @noRd
-classify_exposure <- function(climate_change_amount, niche_distance_change,
-                              outside_niche_exceedance,
-                              composition_change = NULL,
-                              contribution = NULL,
-                              tolerance = NULL, stable_quantile = 0.25,
-                              conflict_ratio = NULL) {
-  if (is.null(tolerance)) {
-    tolerance <- as.numeric(stats::quantile(abs(niche_distance_change),
-                                            probs = 0.10, names = FALSE,
-                                            na.rm = TRUE, type = 8))
-  }
-  stable_cut <- as.numeric(stats::quantile(
-    climate_change_amount,
-    probs = stable_quantile,
-    names = FALSE,
-    na.rm = TRUE,
-    type = 8
-  ))
-  cls <- rep("changed composition, similar distance",
-             length(climate_change_amount))
-  cls[niche_distance_change < -tolerance] <- "closer to current niche"
-  cls[niche_distance_change > tolerance] <- "farther from current niche"
-  cls[outside_niche_exceedance > 0] <- "outside current niche boundary"
-  cls[climate_change_amount <= stable_cut & outside_niche_exceedance == 0 &
-        abs(niche_distance_change) <= tolerance] <- "little climate niche change"
+.radial_direction_levels <- function() {
+  c(
+    "Toward realised niche centre",
+    "Limited Niche Distance Shift",
+    "Away from realised niche centre"
+  )
+}
 
-  if (!is.null(composition_change)) {
-    low_composition <- composition_change <= stats::quantile(
-      composition_change,
-      probs = stable_quantile,
+.boundary_status_levels <- function() {
+  c(
+    "Within empirical niche boundary",
+    "Beyond empirical niche boundary"
+  )
+}
+
+.exposure_descriptors <- function(niche_distance_change,
+                                  niche_boundary_exceedance,
+                                  tolerance = NULL,
+                                  tolerance_quantile = 0.10,
+                                  boundary_exceedance_tolerance = 0) {
+  tolerance_quantile <- .check_probability(tolerance_quantile,
+                                           "tolerance_quantile")
+  if (is.null(tolerance)) {
+    tolerance <- as.numeric(stats::quantile(
+      abs(niche_distance_change),
+      probs = tolerance_quantile,
       names = FALSE,
       na.rm = TRUE,
       type = 8
+    ))
+  } else {
+    tolerance <- .check_finite_scalar(tolerance, "tolerance")
+  }
+  if (!is.finite(tolerance) || tolerance < 0) {
+    stop("tolerance must be a finite non-negative number.", call. = FALSE)
+  }
+
+  boundary_exceedance_tolerance <- .check_finite_scalar(
+    boundary_exceedance_tolerance,
+    "boundary_exceedance_tolerance"
+  )
+  if (!is.finite(boundary_exceedance_tolerance) ||
+      boundary_exceedance_tolerance < 0) {
+    stop("boundary_exceedance_tolerance must be a finite non-negative number.",
+         call. = FALSE)
+  }
+
+  radial_direction <- rep("Limited Niche Distance Shift",
+                          length(niche_distance_change))
+  radial_direction[niche_distance_change < -tolerance] <-
+    "Toward realised niche centre"
+  radial_direction[niche_distance_change > tolerance] <-
+    "Away from realised niche centre"
+
+  boundary_status <- ifelse(
+    niche_boundary_exceedance > boundary_exceedance_tolerance,
+    "Beyond empirical niche boundary",
+    "Within empirical niche boundary"
+  )
+
+  out <- list(
+    radial_direction = factor(
+      radial_direction,
+      levels = .radial_direction_levels()
+    ),
+    boundary_status = factor(
+      boundary_status,
+      levels = .boundary_status_levels()
     )
-    cls[low_composition & climate_change_amount <= stable_cut &
-          outside_niche_exceedance == 0 &
-          abs(niche_distance_change) <= tolerance] <- "little climate niche change"
-  }
-
-  factor(cls, levels = c(
-    "little climate niche change",
-    "closer to current niche",
-    "farther from current niche",
-    "outside current niche boundary",
-    "changed composition, similar distance"
-  ))
-}
-
-mixed_variable_response <- function(contribution, outside_niche_exceedance = NULL,
-                                    conflict_ratio = 0.25) {
-  if (is.null(contribution) || is.null(conflict_ratio)) {
-    n <- if (is.null(outside_niche_exceedance)) 0 else length(outside_niche_exceedance)
-    return(rep(FALSE, n))
-  }
-  pos <- rowSums(pmax(contribution, 0))
-  neg <- rowSums(abs(pmin(contribution, 0)))
-  total <- pos + neg
-  mixed <- total > 0 & pmin(pos, neg) / total >= conflict_ratio
-  if (!is.null(outside_niche_exceedance)) {
-    mixed <- mixed & outside_niche_exceedance == 0
-  }
-  mixed
+  )
+  attr(out, "descriptor_settings") <- list(
+    tolerance = tolerance,
+    tolerance_quantile = tolerance_quantile,
+    boundary_exceedance_tolerance = boundary_exceedance_tolerance
+  )
+  out
 }

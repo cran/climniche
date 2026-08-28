@@ -9,20 +9,24 @@ plot_climniche_exposure(
   scope = c("current", "all"),
   max_points = 6000,
   seed = 1,
-  title = NULL
+  title = NULL,
+  colour_by = "niche_boundary_exceedance"
 )
 }
 \arguments{
 \item{x}{A fitted climniche object.}
 
-\item{scope}{\code{"current"} for current occurrence/range cells or \code{"all"} for
-all evaluated cells.}
+\item{scope}{\code{"current"} for current reference cells or \code{"all"} for all
+evaluated cells.}
 
 \item{max_points}{Maximum number of points to draw.}
 
 \item{seed}{Random seed used when subsampling.}
 
 \item{title}{Optional plot title.}
+
+\item{colour_by}{Quantity used for point colour. The current plotting method
+uses \code{"niche_boundary_exceedance"}.}
 }
 \value{
 A ggplot object.

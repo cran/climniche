@@ -6,31 +6,82 @@
 \usage{
 plot_climniche_map(
   x,
-  metric = c("niche_distance_change", "outside_niche_exceedance",
-    "climate_change_amount", "composition_change", "change_alignment"),
+  metric = c("niche_distance_change", "niche_boundary_exceedance",
+    "climate_change_amount", "climate_reconfiguration", "change_alignment",
+    "outside_niche_exceedance", "composition_change"),
   occupied = NULL,
   occupied_only = FALSE,
-  occupied_threshold = 0,
+  occupied_threshold = NULL,
   title = NULL,
-  midpoint = 0
+  midpoint = 0,
+  limits = NULL,
+  breaks = NULL,
+  colours = NULL,
+  legend_title = FALSE,
+  legend_position = "right",
+  show_legend = TRUE,
+  symmetric = NULL,
+  extent = NULL,
+  degree_labels = c("auto", "none", "hemisphere"),
+  study_region = NULL,
+  region_colour = "black",
+  region_linewidth = 0.35,
+  region_linetype = 1
 )
 }
 \arguments{
-\item{x}{A fitted climniche object with raster outputs, or a RasterLayer.}
+\item{x}{A fitted climniche object with raster outputs, a RasterLayer, or a
+terra SpatRaster.}
 
-\item{metric}{Metric to plot.}
+\item{metric}{Quantity to plot. Accepted values are
+\code{"climate_change_amount"} for Climatic Displacement,
+\code{"niche_distance_change"} for Niche Distance Shift,
+\code{"climate_reconfiguration"} for Climatic Reconfiguration,
+\code{"niche_boundary_exceedance"} for Niche Boundary Exceedance, and
+\code{"change_alignment"} for the signed ratio used internally. Legacy aliases
+\code{"composition_change"} and \code{"outside_niche_exceedance"} still work.}
 
-\item{occupied}{Optional current occurrence/range RasterLayer to overlay.}
+\item{occupied}{Optional current reference RasterLayer or terra SpatRaster
+used for masking or overlaying the current reference distribution.}
 
 \item{occupied_only}{If TRUE, mask the plotted raster to current occurrence
-cells.}
+or suitability cells with positive reference weight.}
 
 \item{occupied_threshold}{Threshold used when \code{occupied} contains binary or
-continuous values.}
+continuous values. Values above the threshold keep their original value
+when used as an overlay or mask.}
 
 \item{title}{Optional plot title. Use \code{FALSE} to suppress it.}
 
-\item{midpoint}{Midpoint for the niche distance change colour scale.}
+\item{midpoint}{Midpoint for the Niche Distance Shift colour scale.}
+
+\item{limits}{Optional two-element colour scale limits.}
+
+\item{breaks}{Optional colour scale breaks.}
+
+\item{colours}{Optional colour vector replacing the metric palette.}
+
+\item{legend_title}{Optional colour legend title. The default, \code{FALSE},
+suppresses a title that would repeat the panel title.}
+
+\item{legend_position}{Position passed to the ggplot theme. Common values
+are \code{"right"}, \code{"bottom"}, and \code{"none"}.}
+
+\item{show_legend}{If FALSE, suppress the colour legend.}
+
+\item{symmetric}{If TRUE, use limits symmetric around \code{midpoint}.}
+
+\item{extent}{Optional \code{c(xmin, xmax, ymin, ymax)} plotting extent.}
+
+\item{degree_labels}{\code{"auto"} uses hemisphere degree labels for
+longitude-latitude rasters, \code{"hemisphere"} always uses them, and \code{"none"}
+uses the default ggplot labels.}
+
+\item{study_region}{Optional study-region boundary supplied as an \code{sf},
+\code{sfc}, \code{Spatial}, \code{SpatVector}, or data frame with \code{x} and \code{y} columns.}
+
+\item{region_colour, region_linewidth, region_linetype}{Appearance of the
+optional study-region boundary.}
 }
 \value{
 A ggplot object.

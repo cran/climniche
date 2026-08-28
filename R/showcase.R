@@ -14,103 +14,151 @@
   seq(rng[1], rng[2], length.out = bins + 1L)
 }
 
-.dominant_exposure_bins <- function(tab, bins = 45L) {
-  bins <- max(8L, as.integer(bins)[1])
-  x_breaks <- .showcase_breaks(tab$climate_change_amount, bins)
-  y_breaks <- .showcase_breaks(tab$niche_distance_change, bins)
-  x_id <- findInterval(tab$climate_change_amount, x_breaks,
-                       all.inside = TRUE)
-  y_id <- findInterval(tab$niche_distance_change, y_breaks,
-                       all.inside = TRUE)
-  ok <- is.finite(tab$climate_change_amount) &
-    is.finite(tab$niche_distance_change) &
-    !is.na(tab$class)
-  dat <- data.frame(
-    x_id = x_id[ok],
-    y_id = y_id[ok],
-    class = as.character(tab$class[ok]),
-    stringsAsFactors = FALSE
+.exposure_plane_bins <- function(tab, bins = 45L, weights = NULL) {
+  .weighted_quantity_bins(
+    tab,
+    x = "climate_change_amount",
+    y = "niche_distance_change",
+    bins = bins,
+    weights = weights
   )
-  if (!nrow(dat)) {
+}
+
+.weighted_quantity_bins <- function(tab, x, y, bins = 45L, weights = NULL) {
+  bins <- max(8L, as.integer(bins)[1])
+  x_values <- tab[[x]]
+  y_values <- tab[[y]]
+  x_breaks <- .showcase_breaks(x_values, bins)
+  y_breaks <- .showcase_breaks(y_values, bins)
+  if (is.null(weights)) {
+    weights <- if ("occupied_weight" %in% names(tab)) {
+      tab$occupied_weight
+    } else {
+      rep(1, nrow(tab))
+    }
+  }
+  ok <- is.finite(x_values) & is.finite(y_values) &
+    is.finite(weights) & weights > 0
+  if (!any(ok)) {
     return(data.frame(
-      x_mid = numeric(), y_mid = numeric(), class = factor(),
-      class_count = integer(), total_count = integer(),
-      proportion_in_bin = numeric(), cell_weight = numeric(),
-      stringsAsFactors = FALSE
+      x_mid = numeric(), y_mid = numeric(), total_count = integer(),
+      total_weight = numeric(), x_width = numeric(), y_height = numeric()
     ))
   }
-
-  counts <- stats::aggregate(
-    list(class_count = rep(1L, nrow(dat))),
-    by = list(x_id = dat$x_id, y_id = dat$y_id, class = dat$class),
+  dat <- data.frame(
+    x_id = findInterval(x_values[ok], x_breaks, all.inside = TRUE),
+    y_id = findInterval(y_values[ok], y_breaks, all.inside = TRUE),
+    weight = weights[ok]
+  )
+  out <- stats::aggregate(
+    list(total_count = rep(1L, nrow(dat)), total_weight = dat$weight),
+    by = list(x_id = dat$x_id, y_id = dat$y_id),
     FUN = sum
   )
-  counts <- counts[order(counts$x_id, counts$y_id, -counts$class_count,
-                         counts$class), , drop = FALSE]
-  bin_key <- paste(counts$x_id, counts$y_id, sep = ":")
-  total <- stats::aggregate(
-    list(total_count = counts$class_count),
-    by = list(x_id = counts$x_id, y_id = counts$y_id),
-    FUN = sum
-  )
-  total_key <- paste(total$x_id, total$y_id, sep = ":")
-  out <- counts[!duplicated(bin_key), , drop = FALSE]
-  out_key <- paste(out$x_id, out$y_id, sep = ":")
-  out$total_count <- total$total_count[match(out_key, total_key)]
-  out$proportion_in_bin <- out$class_count / out$total_count
   out$x_mid <- (x_breaks[out$x_id] + x_breaks[out$x_id + 1L]) / 2
   out$y_mid <- (y_breaks[out$y_id] + y_breaks[out$y_id + 1L]) / 2
   out$x_width <- diff(x_breaks)[out$x_id]
   out$y_height <- diff(y_breaks)[out$y_id]
-  out$cell_weight <- sqrt(out$total_count / max(out$total_count, na.rm = TRUE))
-  out$class <- factor(out$class, levels = names(.class_colours()))
-  out[, c("x_mid", "y_mid", "class", "class_count", "total_count",
-          "proportion_in_bin", "cell_weight", "x_width", "y_height")]
+  out[, c("x_mid", "y_mid", "total_count", "total_weight",
+          "x_width", "y_height")]
 }
 
-.showcase_metric_distribution <- function(tab) {
+.showcase_metric_distribution <- function(tab, weights) {
   metrics <- c(
-    climate_change_amount = "Climate change\namount",
-    niche_distance_change = "Niche distance\nchange",
-    composition_change = "Composition\nchange",
-    outside_niche_exceedance = "Niche boundary\nexceedance"
+    climate_change_amount = "Climatic\nDisplacement",
+    niche_distance_change = "Niche Distance\nShift",
+    climate_reconfiguration = "Climatic\nReconfiguration",
+    niche_boundary_exceedance = "Niche Boundary\nExceedance"
   )
   out <- do.call(rbind, lapply(names(metrics), function(nm) {
     data.frame(
       metric = unname(metrics[nm]),
       value = tab[[nm]],
+      weight = weights,
       stringsAsFactors = FALSE
     )
   }))
-  out <- out[is.finite(out$value), , drop = FALSE]
+  out <- out[is.finite(out$value) & is.finite(out$weight) & out$weight > 0,
+             , drop = FALSE]
   out$metric <- factor(out$metric, levels = unname(metrics))
   out
 }
 
-#' Build data for the climniche showcase figure
+.showcase_metric_histograms <- function(metric_data, bins = 30L) {
+  bins <- max(10L, as.integer(bins)[1])
+  metric_levels <- levels(metric_data$metric)
+  histograms <- list()
+
+  for (metric_name in metric_levels) {
+    dat <- metric_data[metric_data$metric == metric_name, , drop = FALSE]
+    total_weight <- sum(dat$weight)
+    if (!nrow(dat) || total_weight <= 0) {
+      next
+    }
+    breaks <- .showcase_breaks(dat$value, bins)
+    bin <- findInterval(dat$value, breaks, all.inside = TRUE)
+    weighted_count <- tapply(dat$weight, bin, sum)
+    ids <- as.integer(names(weighted_count))
+    histograms[[length(histograms) + 1L]] <- data.frame(
+      metric = factor(metric_name, levels = metric_levels),
+      x = (breaks[ids] + breaks[ids + 1L]) / 2,
+      width = diff(breaks)[ids],
+      proportion = as.numeric(weighted_count) / total_weight,
+      stringsAsFactors = FALSE
+    )
+  }
+
+  histogram_data <- if (length(histograms)) {
+    do.call(rbind, histograms)
+  } else {
+    data.frame(
+      metric = factor(character(), levels = metric_levels),
+      x = numeric(), width = numeric(), proportion = numeric()
+    )
+  }
+
+  histogram_data
+}
+
+#' Build data for the climniche summary figure
 #'
 #' @param x A fitted climniche object.
-#' @param scope `"current"` for current occurrence, range or thresholded SDM
-#'   cells; `"all"` for all evaluated cells.
-#' @param max_points Maximum number of cells to keep for the exposure plane.
-#' @param seed Random seed used when subsampling cells.
+#' @param scope `"current"` for current reference cells; `"all"` for all
+#'   evaluated cells.
+#' @param max_points Maximum number of rows retained in the returned `plane`
+#'   table. Figure bins are calculated from all cells in the selected scope.
+#' @param seed Random seed used when subsampling the returned `plane` table.
 #' @param plane_bins Number of fixed bins used to summarize the exposure plane.
-#' @param boundary_probs Boundary quantiles used for the sensitivity curve.
+#' @param boundary_probs Boundary quantiles retained in the returned `boundary`
+#'   table for downstream inspection.
 #' @param top_variables Number of variables to show.
 #'
-#' @return A list of data frames used by `plot_climniche_showcase()`.
+#' @return A list of data frames used by `plot_climniche_summary_figure()`.
 #' @export
-climniche_showcase_data <- function(x, scope = c("current", "all"),
-                                    max_points = 6000L, seed = 1L,
-                                    plane_bins = 45L,
-                                    boundary_probs = seq(0.50, 0.99, 0.01),
-                                    top_variables = 6L) {
+climniche_summary_figure_data <- function(x, scope = c("current", "all"),
+                                          max_points = 6000L, seed = 1L,
+                                          plane_bins = 35L,
+                                          boundary_probs = seq(0.50, 0.99, 0.01),
+                                          top_variables = 6L) {
   if (!inherits(x, "climniche_fit")) {
     stop("x must be a fitted climniche object.", call. = FALSE)
   }
   scope <- match.arg(scope)
+  max_points <- .check_positive_integer(max_points, "max_points")
+  plane_bins <- .check_positive_integer(plane_bins, "plane_bins")
+  top_variables <- .check_positive_integer(top_variables, "top_variables")
+  seed <- .check_finite_scalar(seed, "seed")
+  if (seed != floor(seed)) {
+    stop("seed must be an integer.", call. = FALSE)
+  }
+  if (!is.numeric(boundary_probs) || !length(boundary_probs) ||
+      any(!is.finite(boundary_probs)) ||
+      any(boundary_probs <= 0 | boundary_probs >= 1)) {
+    stop("boundary_probs must contain values between 0 and 1.",
+         call. = FALSE)
+  }
   tab <- climniche_table(x, scope = scope)
-  tab$class <- factor(as.character(tab$class), levels = names(.class_colours()))
+  tab_weight <- if (scope == "current") tab$occupied_weight else rep(1, nrow(tab))
 
   plane <- tab
   if (nrow(plane) > max_points) {
@@ -118,87 +166,131 @@ climniche_showcase_data <- function(x, scope = c("current", "all"),
     plane <- plane[sample(seq_len(nrow(plane)), max_points), , drop = FALSE]
   }
 
-  class_counts <- as.data.frame(table(tab$class), stringsAsFactors = FALSE)
-  names(class_counts) <- c("class", "count")
-  class_counts$proportion <- class_counts$count / nrow(tab)
-  class_counts <- class_counts[class_counts$count > 0, , drop = FALSE]
-  class_counts$class <- factor(class_counts$class,
-                               levels = rev(as.character(class_counts$class)))
-  class_counts$label <- ifelse(
-    class_counts$proportion > 0 & class_counts$proportion < 0.01,
-    "<1%",
-    paste0(round(100 * class_counts$proportion), "%")
+  descriptors <- .descriptor_summary(tab, tab_weight)
+  descriptor_levels <- c(
+    "Away from realised niche centre",
+    "Limited Niche Distance Shift",
+    "Toward realised niche centre",
+    "Beyond empirical niche boundary",
+    "Within empirical niche boundary"
+  )
+  descriptors$level <- factor(descriptors$level,
+                              levels = descriptor_levels)
+  descriptors$label <- ifelse(
+    descriptors$proportion == 0,
+    "0%",
+    ifelse(descriptors$proportion < 0.01, "<1%",
+           paste0(round(100 * descriptors$proportion), "%"))
   )
 
   idx <- if (scope == "current") x$occupied else seq_len(nrow(x$current))
-  vals <- colMeans(x$variable_contribution[idx, , drop = FALSE],
-                   na.rm = TRUE)
+  reference_weights <- .fit_reference_weights(x)
+  weights <- if (scope == "current") {
+    reference_weights[idx]
+  } else {
+    rep(1, length(idx))
+  }
+  contribution <- x$variable_contribution[idx, , drop = FALSE]
+  vals <- .weighted_col_means(contribution, weights)
+  absolute_contribution <- abs(contribution)
+  contribution_total <- rowSums(absolute_contribution)
+  contribution_share <- absolute_contribution
+  positive_total <- contribution_total > 0
+  contribution_share[positive_total, ] <-
+    contribution_share[positive_total, , drop = FALSE] /
+    contribution_total[positive_total]
+  mean_absolute_share <- if (any(positive_total)) {
+    .weighted_col_means(
+      contribution_share[positive_total, , drop = FALSE],
+      weights[positive_total]
+    )
+  } else {
+    rep(NA_real_, ncol(contribution_share))
+  }
   variables <- data.frame(
     variable = names(vals),
     mean_contribution = as.numeric(vals),
     abs_mean_contribution = abs(as.numeric(vals)),
+    mean_absolute_share = as.numeric(mean_absolute_share),
     direction = ifelse(vals >= 0,
-                       "less similar to current niche",
-                       "more similar to current niche"),
+                       "positive squared-distance contribution",
+                       "negative squared-distance contribution"),
     stringsAsFactors = FALSE
   )
-  variables <- variables[order(variables$abs_mean_contribution,
+  variables <- variables[order(variables$mean_absolute_share,
                                decreasing = TRUE), , drop = FALSE]
   variables <- utils::head(variables, top_variables)
   variables$variable <- factor(variables$variable,
                                levels = rev(variables$variable))
 
-  boundary_probs <- sort(unique(boundary_probs))
-  boundary_probs <- boundary_probs[is.finite(boundary_probs) &
-                                     boundary_probs > 0 & boundary_probs < 1]
+  boundary_probs <- sort(unique(as.numeric(boundary_probs)))
   boundary <- do.call(rbind, lapply(boundary_probs, function(q) {
-    b_potential <- as.numeric(stats::quantile(
-      x$psi_current[x$occupied],
+    b_potential <- as.numeric(.weighted_quantile(
+      x$psi_current,
+      weights = reference_weights,
       probs = q,
-      names = FALSE,
-      na.rm = TRUE,
-      type = 8
+      names = FALSE
     ))
     b_radius <- sqrt(pmax(0, b_potential))
     exceed <- pmax(0, x$niche_radius_future[idx] - b_radius)
+    settings <- x$descriptor_settings %||% x$threshold_settings
+    boundary_tolerance <- settings$boundary_exceedance_tolerance %||% 0
     data.frame(
       boundary_quantile = q,
       boundary_distance = b_radius,
-      prop_exceeded = mean(exceed > 0, na.rm = TRUE),
-      mean_exceedance = mean(exceed, na.rm = TRUE)
+      prop_exceeded = .weighted_prop(
+        exceed > boundary_tolerance,
+        weights
+      ),
+      mean_exceedance = .weighted_mean_vector(exceed, weights)
     )
   }))
 
+  metric_data <- .showcase_metric_distribution(tab, tab_weight)
+  metric_histograms <- .showcase_metric_histograms(metric_data)
+
   out <- list(
     plane = plane,
-    plane_bins = .dominant_exposure_bins(tab, bins = plane_bins),
-    classes = class_counts,
+    plane_bins = .exposure_plane_bins(tab, bins = plane_bins,
+                                      weights = tab_weight),
+    reconfiguration_bins = .weighted_quantity_bins(
+      tab,
+      x = "climate_reconfiguration",
+      y = "niche_boundary_exceedance",
+      bins = plane_bins,
+      weights = tab_weight
+    ),
+    descriptors = descriptors,
     variables = variables,
     boundary = boundary,
-    metrics = .showcase_metric_distribution(tab),
+    metrics = metric_data,
+    metric_histograms = metric_histograms,
     settings = data.frame(
       scope = scope,
       n_cells = nrow(tab),
       sampled_cells = nrow(plane),
       plane_bins = plane_bins,
       fitted_boundary_quantile = x$boundary_quantile,
-      fitted_boundary_distance = x$boundary_radius
+      fitted_boundary_distance = x$boundary_distance %||%
+        x$boundary_radius %||% x$boundary_value
     )
   )
-  class(out) <- "climniche_showcase_data"
+  class(out) <- "climniche_summary_figure_data"
   out
 }
 
-#' Plot the climniche showcase figure
+#' Plot the climniche summary figure
 #'
 #' @param x A fitted climniche object or data returned by
-#'   `climniche_showcase_data()`.
-#' @param scope `"current"` for current occurrence, range or thresholded SDM
-#'   cells; `"all"` for all evaluated cells.
-#' @param max_points Maximum number of cells to draw in the exposure plane.
-#' @param seed Random seed used when subsampling cells.
+#'   `climniche_summary_figure_data()`.
+#' @param scope `"current"` for current reference cells; `"all"` for all
+#'   evaluated cells.
+#' @param max_points Maximum number of rows retained in the auxiliary `plane`
+#'   table. Figure bins use all cells in the selected scope.
+#' @param seed Random seed used when subsampling the auxiliary `plane` table.
 #' @param plane_bins Number of fixed bins used to summarize the exposure plane.
-#' @param boundary_probs Boundary quantiles used for the sensitivity curve.
+#' @param boundary_probs Boundary quantiles retained in the auxiliary figure
+#'   data.
 #' @param top_variables Number of variables to show.
 #' @param variable_labels Optional named vector replacing variable labels.
 #' @param title Optional overall title when `patchwork` is installed.
@@ -206,16 +298,16 @@ climniche_showcase_data <- function(x, scope = c("current", "all"),
 #' @return A patchwork object when `patchwork` is installed, otherwise a named
 #'   list of ggplot objects.
 #' @export
-plot_climniche_showcase <- function(x, scope = c("current", "all"),
-                                    max_points = 6000L, seed = 1L,
-                                    plane_bins = 45L,
-                                    boundary_probs = seq(0.50, 0.99, 0.01),
-                                    top_variables = 6L,
-                                    variable_labels = NULL,
-                                    title = NULL) {
+plot_climniche_summary_figure <- function(x, scope = c("current", "all"),
+                                          max_points = 6000L, seed = 1L,
+                                          plane_bins = 35L,
+                                          boundary_probs = seq(0.50, 0.99, 0.01),
+                                          top_variables = 6L,
+                                          variable_labels = NULL,
+                                          title = NULL) {
   .need_ggplot2()
-  if (!inherits(x, "climniche_showcase_data")) {
-    x <- climniche_showcase_data(
+  if (!inherits(x, "climniche_summary_figure_data")) {
+    x <- climniche_summary_figure_data(
       x,
       scope = scope,
       max_points = max_points,
@@ -234,114 +326,177 @@ plot_climniche_showcase <- function(x, scope = c("current", "all"),
     )] <- unname(variable_labels[idx[replace]])
   }
 
-  class_cols <- .class_colours()
-  class_labs <- c(
-    "little climate niche change" = "little climate\nniche change",
-    "closer to current niche" = "closer to\ncurrent niche",
-    "farther from current niche" = "farther from\ncurrent niche",
-    "outside current niche boundary" = "outside current\nniche boundary",
-    "changed composition, similar distance" = "changed composition,\nsimilar distance"
-  )
+  base_size <- 7.0
   tile_width <- if (nrow(x$plane_bins)) x$plane_bins$x_width[1] else 1
   tile_height <- if (nrow(x$plane_bins)) x$plane_bins$y_height[1] else 1
   p_plane <- ggplot2::ggplot(
     x$plane_bins,
-    ggplot2::aes(x = x_mid, y = y_mid, fill = class,
-                 alpha = cell_weight)
+    ggplot2::aes(x = x_mid, y = y_mid, fill = total_weight)
   ) +
     ggplot2::geom_hline(yintercept = 0, linewidth = 0.25,
                         linetype = 2, colour = "grey45") +
     ggplot2::geom_tile(width = tile_width, height = tile_height,
                        colour = NA) +
-    ggplot2::scale_fill_manual(
-      values = class_cols,
-      labels = class_labs,
-      drop = TRUE,
-      guide = ggplot2::guide_legend(nrow = 2, byrow = TRUE)
+    ggplot2::scale_fill_gradientn(
+      colours = c("#f7fbfa", "#b7d7d1", "#4f8f86", "#1f5f58"),
+      trans = "sqrt",
+      name = "Weight"
     ) +
-    ggplot2::scale_alpha(range = c(0.25, 0.95), guide = "none") +
     ggplot2::labs(
-      title = "(a) Binned exposure plane",
-      subtitle = "Squares are fixed bins; colours follow panel (b)",
-      x = "Climate change amount",
-      y = "Niche distance change",
-      fill = "Dominant exposure class"
+      title = "(a) Climatic Displacement vs Niche Distance Shift",
+      x = "Climatic Displacement",
+      y = "Niche Distance Shift"
     ) +
-    .climniche_theme(base_size = 8.2) +
+    .climniche_theme(base_size = base_size) +
     ggplot2::theme(
-      legend.position = "none"
+      legend.position = "right",
+      legend.direction = "vertical"
+    ) +
+    ggplot2::guides(
+      fill = ggplot2::guide_colourbar(
+        title.position = "top",
+        barwidth = grid::unit(2.8, "mm"),
+        barheight = grid::unit(23, "mm")
+      )
     )
 
-  p_classes <- ggplot2::ggplot(
-    x$classes,
-    ggplot2::aes(x = proportion, y = class, fill = class)
+  secondary_width <- if (nrow(x$reconfiguration_bins)) {
+    x$reconfiguration_bins$x_width[1]
+  } else {
+    1
+  }
+  secondary_height <- if (nrow(x$reconfiguration_bins)) {
+    x$reconfiguration_bins$y_height[1]
+  } else {
+    1
+  }
+  p_reconfiguration <- ggplot2::ggplot(
+    x$reconfiguration_bins,
+    ggplot2::aes(x = x_mid, y = y_mid, fill = total_weight)
   ) +
-    ggplot2::geom_col(width = 0.66, colour = "grey25", linewidth = 0.15) +
-    ggplot2::geom_text(ggplot2::aes(label = label), hjust = -0.12,
-                       size = 2.3) +
-    ggplot2::scale_x_continuous(
-      labels = function(z) paste0(round(100 * z), "%"),
-      limits = c(0, max(x$classes$proportion) * 1.18),
-      expand = ggplot2::expansion(mult = c(0, 0.02))
+    ggplot2::geom_tile(
+      width = secondary_width,
+      height = secondary_height,
+      colour = NA
     ) +
-    ggplot2::scale_fill_manual(values = class_cols, drop = TRUE) +
+    ggplot2::scale_fill_gradientn(
+      colours = c("#fffaf0", "#f2ce91", "#d99238", "#8a3f20"),
+      trans = "sqrt",
+      name = "Weight"
+    ) +
     ggplot2::labs(
-      title = "(b) Exposure classes",
-      x = "Proportion of analysed cells",
-      y = NULL
+      title = "(b) Climatic Reconfiguration vs Niche Boundary Exceedance",
+      x = "Climatic Reconfiguration",
+      y = "Niche Boundary Exceedance"
     ) +
-    .climniche_theme(base_size = 8.2) +
-    ggplot2::theme(legend.position = "none")
+    .climniche_theme(base_size = base_size) +
+    ggplot2::theme(
+      legend.position = "right",
+      legend.direction = "vertical"
+    ) +
+    ggplot2::guides(
+      fill = ggplot2::guide_colourbar(
+        title.position = "top",
+        barwidth = grid::unit(2.8, "mm"),
+        barheight = grid::unit(23, "mm")
+      )
+    )
 
+  contribution_direction <- x$variables$mean_contribution >= 0
+  mixed_direction <- length(unique(contribution_direction)) > 1L
   p_vars <- ggplot2::ggplot(
     x$variables,
-    ggplot2::aes(x = mean_contribution, y = variable,
-                 fill = mean_contribution > 0)
-  ) +
-    ggplot2::geom_col(width = 0.66, colour = "grey25", linewidth = 0.15) +
-    ggplot2::geom_vline(xintercept = 0, linewidth = 0.25,
-                        colour = "grey45") +
-    ggplot2::scale_fill_manual(
-      values = c("TRUE" = "#c65d57", "FALSE" = "#4c78a8"),
-      labels = c("TRUE" = "less similar", "FALSE" = "more similar")
+    ggplot2::aes(x = mean_absolute_share, y = variable)
+  )
+  if (mixed_direction) {
+    p_vars <- p_vars +
+      ggplot2::geom_col(
+        ggplot2::aes(fill = mean_contribution > 0),
+        width = 0.66, colour = "grey25", linewidth = 0.15
+      ) +
+      ggplot2::scale_fill_manual(
+        values = c("TRUE" = "#c65d57", "FALSE" = "#4c78a8"),
+        labels = c("TRUE" = "Positive", "FALSE" = "Negative")
+      )
+  } else {
+    p_vars <- p_vars + ggplot2::geom_col(
+      width = 0.66, fill = "#6f9fbc",
+      colour = "grey25", linewidth = 0.15
+    )
+  }
+  direction_subtitle <- if (mixed_direction) {
+    "Colour shows the sign of the mean contribution"
+  } else {
+    NULL
+  }
+  p_vars <- p_vars +
+    ggplot2::scale_x_continuous(
+      labels = function(z) paste0(round(100 * z), "%")
     ) +
     ggplot2::labs(
-      title = "(c) Variable contributions",
-      x = "Mean contribution to niche distance change",
-      y = NULL,
-      fill = NULL
+      title = "(c) Contributions to squared niche distance change",
+      subtitle = direction_subtitle,
+      x = "Mean absolute contribution share",
+      y = NULL
     ) +
-    .climniche_theme(base_size = 8.2) +
-    ggplot2::theme(legend.position = "none")
+    .climniche_theme(base_size = base_size) +
+    ggplot2::theme(
+      legend.position = if (mixed_direction) "bottom" else "none",
+      legend.direction = "horizontal",
+      legend.key.width = grid::unit(3.6, "mm"),
+      legend.key.height = grid::unit(3.0, "mm")
+    )
+  if (mixed_direction) {
+    p_vars <- p_vars + ggplot2::labs(fill = "Mean contribution sign")
+  }
 
   p_metrics <- ggplot2::ggplot(
-    x$metrics,
-    ggplot2::aes(x = value)
+    x$metric_histograms,
+    ggplot2::aes(x = x, y = proportion)
   ) +
-    ggplot2::geom_histogram(bins = 32, fill = "#6f9fbc",
-                            colour = "white", linewidth = 0.10) +
-    ggplot2::geom_vline(xintercept = 0, linewidth = 0.22,
-                        linetype = 2, colour = "grey45") +
-    ggplot2::facet_wrap(~metric, scales = "free", nrow = 2) +
-    ggplot2::labs(
-      title = "(d) Metric distributions",
-      x = NULL,
-      y = "Number of cells"
+    ggplot2::geom_col(ggplot2::aes(width = width),
+                      fill = "#6f9fbc", colour = "white",
+                      linewidth = 0.10) +
+    ggplot2::geom_vline(
+      data = data.frame(
+        metric = factor("Niche Distance\nShift",
+                        levels = levels(x$metric_histograms$metric)),
+        xintercept = 0
+      ),
+      ggplot2::aes(xintercept = xintercept),
+      linewidth = 0.22, linetype = 2, colour = "grey45"
     ) +
-    .climniche_theme(base_size = 8.2) +
+    ggplot2::facet_wrap(~metric, scales = "free", nrow = 2) +
+    ggplot2::scale_y_continuous(
+      labels = function(z) paste0(round(100 * z), "%")
+    ) +
+    ggplot2::labs(
+    title = "(d) Quantity distributions",
+      x = NULL,
+      y = "Weighted percentage"
+    ) +
+    .climniche_theme(base_size = base_size) +
     ggplot2::theme(legend.position = "none")
 
   plots <- list(
     exposure = p_plane,
-    classes = p_classes,
+    reconfiguration = p_reconfiguration,
     variables = p_vars,
     metrics = p_metrics
   )
   if (requireNamespace("patchwork", quietly = TRUE)) {
-    out <- (p_plane | p_classes) / (p_vars | p_metrics)
-    if (!is.null(title)) {
-      out <- out + patchwork::plot_annotation(title = title)
+    p_vars_layout <- p_vars
+    if ("free" %in% getNamespaceExports("patchwork")) {
+      free_args <- names(formals(patchwork::free))
+      p_vars_layout <- if (all(c("type", "side") %in% free_args)) {
+        patchwork::free(p_vars, type = "space", side = "l")
+      } else {
+        patchwork::free(p_vars)
+      }
     }
+    out <- (p_plane | p_reconfiguration) / (p_vars_layout | p_metrics) +
+      patchwork::plot_layout(widths = c(1, 1.18)) +
+      patchwork::plot_annotation(title = title)
     return(out)
   }
   plots

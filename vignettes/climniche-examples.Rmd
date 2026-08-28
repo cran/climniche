@@ -1,8 +1,8 @@
 ---
-title: "Examples"
+title: "Mediterranean example"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Examples}
+  %\VignetteIndexEntry{Mediterranean example}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -11,123 +11,214 @@ vignette: >
 knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.align = "center")
 ```
 
-This page uses the Mediterranean anchovy case study from the package data. The
-case study is based on a Mediterranean analysis domain, current and projected
-sea-surface temperature variables, and an SDM-derived current reference area for
-European anchovy (*Engraulis encrasicolus*).
+This example evaluates projected climate exposure for European anchovy
+(*Engraulis encrasicolus*) in the Mediterranean Sea. Current and SSP2-4.5
+conditions use six Bio-ORACLE v3 surface variables. A continuous
+presence-background SDM supplies the current reference weights.
 
 ```{r}
 library(climniche)
 
 case_path <- system.file("extdata/mediterranean_anchovy", package = "climniche")
-summary_tab <- read.csv(file.path(case_path, "anchovy_climniche_summary.csv"))
-class_tab <- read.csv(file.path(case_path, "anchovy_climniche_classes.csv"))
-variable_tab <- read.csv(file.path(case_path, "anchovy_climniche_top_variables.csv"))
-records <- read.csv(file.path(case_path, "anchovy_clean_obis_records.csv"))
+
+case_cells <- read.csv(
+  file.path(case_path, "anchovy_climniche_input_sample.csv"),
+  check.names = FALSE
+)
+layer_manifest <- read.csv(
+  file.path(case_path, "anchovy_biooracle_layer_manifest.csv")
+)
+sdm_settings <- read.csv(
+  file.path(case_path, "anchovy_presence_background_sdm_settings.csv")
+)
+metric_weights <- read.csv(
+  file.path(case_path, "anchovy_climniche_sensitivity_weights.csv")
+)
 ```
 
-The included tables keep the vignette small while recording the fitted case.
-The full raster workflow used the same package functions shown below.
+## Climatic data
+
+The six retained variables describe temperature, salinity, pH and water
+movement. Current and future layers have identical variables, resolution and
+cell order.
 
 ```{r}
-summary_tab[, c(
-  "n", "boundary_quantile", "mean_climate_change_amount",
-  "mean_niche_distance_change", "prop_niche_divergence",
-  "prop_niche_exceedance", "prop_niche_convergence"
-)]
-
-head(class_tab)
-head(variable_tab)
-nrow(records)
+variable_table <- subset(
+  layer_manifest,
+  retained_for_climniche,
+  c("variable", "label", "depth", "current_time", "future_time")
+)
+variable_table[["future_scenario"]] <- "SSP2-4.5"
+variable_table
 ```
+
+The diagonal climatic metric uses the ratio of current-domain variance to
+occurrence-cell variance, bounded to 0.25-4 and normalised to mean one. These
+weights define the relative distance scale for this case study; they are not
+physiological sensitivity estimates.
+
+```{r}
+weight_table <- merge(
+  variable_table[c("variable", "label")],
+  metric_weights[c("variable", "sensitivity_weight")],
+  by = "variable",
+  sort = FALSE
+)
+names(weight_table) <- c(
+  "Variable", "Climate variable", "Climatic metric weight"
+)
+weight_table
+```
+
+The package contains a 2,000-cell extract of the prepared raster inputs so that
+the central calculation runs when this vignette is built. The maps later in
+the vignette come from the full Mediterranean raster analysis.
+
+```{r}
+climate_variables <- variable_table[["variable"]]
+current_columns <- paste0(climate_variables, "_current")
+future_columns <- paste0(climate_variables, "_future")
+
+current_climate <- as.matrix(case_cells[current_columns])
+future_climate <- as.matrix(case_cells[future_columns])
+colnames(current_climate) <- climate_variables
+colnames(future_climate) <- climate_variables
+
+weight_row <- sdm_settings[["setting"]] == "sdm_threshold"
+sdm_threshold <- as.numeric(sdm_settings[weight_row, "value"])
+climatic_weights <- setNames(
+  metric_weights[["sensitivity_weight"]],
+  metric_weights[["variable"]]
+)
+```
+
+## Climate exposure relative to the current niche
+
+Suitability values at or below the SDM threshold receive zero reference
+weight. Values above the threshold retain their continuous values.
+
+```{r}
+anchovy_fit <- fit_climniche(
+  current = current_climate,
+  future = future_climate,
+  occupied = case_cells[["sdm_suitability"]],
+  occupied_threshold = sdm_threshold,
+  sensitivity = climatic_weights,
+  preprocess = FALSE
+)
+
+climniche_summary(anchovy_fit)
+```
+
+Let current and future climatic conditions at cell $i$ be $c_i$ and
+$f_i$, the centre of the current climatic niche reference be $\mu$, and the
+fitted climatic distance be $d_A$. The reported quantities are
+
+$$
+\begin{aligned}
+D_i &= d_A(f_i,c_i),\\
+R_i &= d_A(f_i,\mu)-d_A(c_i,\mu),\\
+C_i &= \sqrt{\max(0,D_i^2-R_i^2)},\\
+E_i &= \max(0,d_A(f_i,\mu)-B_q).
+\end{aligned}
+$$
+
+Climatic Displacement ($D_i$) and Niche Distance Shift ($R_i$) form the
+primary geometric pair. Climatic Reconfiguration ($C_i$) is derived from
+them as the non-radial component of Climatic Displacement; it is not an
+independently estimated process. Niche Boundary Exceedance ($E_i$) compares
+the future distance with the weighted empirical radial boundary $B_q$.
+
+The identity can be checked directly from the fitted object.
+
+```{r}
+geometry_error <- with(
+  anchovy_fit,
+  climate_change_amount^2 -
+    niche_distance_change^2 -
+    climate_reconfiguration^2
+)
+max(abs(geometry_error))
+```
+
+Niche Boundary Exceedance describes the future boundary-relative state. A
+positive value is an excess distance beyond $B_q$; it does not by itself
+show that the cell crossed the boundary between current and future conditions.
 
 ## Mediterranean maps
 
-The map panel shows the data structure used for interpretation: current
-suitability, climate change amount, niche distance change, composition change,
-niche boundary exceedance, change alignment, and exposure class.
+The full raster workflow uses the same climatic variables and reference
+weights.
 
-```{r, echo = FALSE, out.width = "100%"}
+```{r mediterranean-maps-code, eval = FALSE}
+spatial_fit <- fit_climniche_terra(
+  current = current_layers[[climate_variables]],
+  future = future_layers[[climate_variables]],
+  occupied = anchovy_suitability,
+  occupied_threshold = sdm_threshold,
+  domain = mediterranean_sea_mask,
+  sensitivity = climatic_weights,
+  preprocess = FALSE
+)
+
+metric_maps <- plot_climniche_maps(
+  spatial_fit,
+  occupied = anchovy_suitability,
+  occupied_only = TRUE,
+  occupied_threshold = sdm_threshold,
+  study_region = mediterranean_boundary,
+  degree_labels = "hemisphere",
+  legend_title = FALSE,
+  legend_position = "bottom"
+)
+
+metric_maps
+```
+
+```{r mediterranean-maps-figure, echo = FALSE, out.width = "100%"}
 knitr::include_graphics("figures/anchovy-mediterranean-maps.png")
 ```
 
-The map is limited to the Mediterranean analysis domain. The current reference
-cells are taken from the SDM suitability layer; exposure is evaluated at those
-cells and interpreted against the realised niche estimated from the same
-reference set.
-
-## Niche climate diagram
-
-The same result can be shown in climate space. The filled polygon is the current
-realised niche envelope, the boundary line is the empirical niche boundary, and
-arrows show the mean movement of exposure classes.
-
-```{r, echo = FALSE, out.width = "80%"}
-knitr::include_graphics("figures/anchovy-climniche-diagram.png")
-```
-
-This diagram is useful when a map alone is ambiguous. It separates cells that
-experience large climate change from cells whose future climate is specifically
-farther from, closer to, or outside the current realised niche.
-
 ## Summary figure
 
-`plot_climniche_showcase()` combines the binned exposure plane, exposure class
-proportions, variable contributions, and metric distributions.
+Panel (a) shows the primary geometric pair. Panel (b) places the derived
+Climatic Reconfiguration term against the boundary-relative future state.
+Panel (c) gives each climatic variable's mean absolute share of the change in
+squared niche distance. These are climatic distance contributions, not SDM
+variable importance. Panel (d) shows the weighted distributions of the
+reported quantities.
 
-```{r, echo = FALSE, out.width = "95%"}
-knitr::include_graphics("figures/anchovy-climniche-showcase.png")
-```
-
-The Mediterranean case identifies sea-surface temperature minima, maxima, and
-mean conditions as the variables contributing most to the increase in niche
-distance. The class table gives the same result numerically.
-
-```{r}
-class_tab[, c("class", "proportion")]
-variable_tab[, c("variable", "mean_contribution", "interpretation")]
-```
-
-## Fitting the same data structure
-
-For a raster workflow, current and future environmental layers must have the
-same geometry. The occupied layer can be binary or continuous. With a continuous
-SDM layer, cells above `occupied_threshold` define the current reference niche.
-
-```r
-fit <- fit_climniche_raster(
-  current = current_sst_stack,
-  future = future_sst_stack,
-  occupied = anchovy_sdm_suitability,
-  occupied_threshold = 0.40,
-  domain = mediterranean_domain,
-  sensitivity = c(sst_min = 1, sst_mean = 1, sst_max = 1),
-  boundary = 0.95
+```{r summary-figure-code, eval = FALSE}
+variable_labels <- setNames(
+  variable_table[["label"]],
+  variable_table[["variable"]]
 )
 
-climniche_summary(fit)
-plot_climniche_map(fit, metric = "niche_distance_change",
-                   occupied = anchovy_sdm_suitability,
-                   occupied_only = TRUE,
-                   occupied_threshold = 0.40)
-plot_climniche_classes(fit, occupied = anchovy_sdm_suitability,
-                       occupied_only = TRUE,
-                       occupied_threshold = 0.40)
-plot_climniche_diagram(fit)
-plot_climniche_showcase(fit)
-```
-
-For a matrix workflow, extract current and future environmental values first and
-pass the current reference cells as a logical vector, row indices, or continuous
-suitability vector.
-
-```r
-fit <- fit_climniche(
-  current = current_values,
-  future = future_values,
-  occupied = sdm_suitability,
-  occupied_threshold = 0.40,
-  sensitivity = c(sst_min = 1, sst_mean = 1, sst_max = 1),
-  boundary = 0.95
+summary_figure <- plot_climniche_summary_figure(
+  spatial_fit,
+  scope = "current",
+  top_variables = 6,
+  variable_labels = variable_labels,
+  title = NULL
 )
+
+summary_figure
 ```
+
+```{r summary-figure-output, echo = FALSE, out.width = "95%"}
+knitr::include_graphics("figures/anchovy-climniche-summary.png")
+```
+
+The [exposure through time example](climniche-through-time.html) applies the
+same fixed current niche reference to four SSP2-4.5 projections. The
+[spatial climatic contribution example](climniche-contributions.html) maps the
+cell-level pattern summarized in panel (c).
+
+## Data sources
+
+Bio-ORACLE v3 layers follow Assis et al. (2024),
+[*Global Ecology and Biogeography* 33,
+e13813](https://doi.org/10.1111/geb.13813). Occurrence records were obtained
+from the [Ocean Biodiversity Information System](https://obis.org/). The study
+region uses Marine Regions IHO Sea Areas version 3
+([doi:10.14284/323](https://doi.org/10.14284/323)).

@@ -1,0 +1,7 @@
+"variable","label","sensitivity_weight"
+"temperature_mean","Mean temperature",0.770937811049017
+"temperature_range","Temperature range",0.984811737270641
+"salinity_range","Salinity range",2.04576393008354
+"ph_mean","Mean pH",0.775508313346144
+"sea_water_speed_mean","Mean current speed",0.645825352378202
+"sea_water_speed_range","Current speed range",0.777152855872452
